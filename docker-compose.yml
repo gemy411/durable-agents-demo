@@ -1,0 +1,12 @@
+services:
+  app:
+    build: .
+    deploy:
+      replicas: 3
+      restart_policy:
+        condition: on-failure
+    volumes:
+      - shared-data:/data
+
+volumes:
+  shared-data:
