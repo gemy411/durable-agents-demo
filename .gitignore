@@ -5,3 +5,4 @@ build/
 *.jar
 .idea/
 *.iml
+events.jsonl
