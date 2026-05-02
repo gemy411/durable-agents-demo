@@ -1,12 +1,35 @@
 services:
+  lease-service:
+    build:
+      context: .
+      dockerfile: lease-service/Dockerfile
+    ports:
+      - "50051:50051"
+    volumes:
+      - lease-data:/data
+    working_dir: /data
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
   app:
-    build: .
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    depends_on:
+      - lease-service
+    environment:
+      LEASE_SERVICE_HOST: lease-service
+      LEASE_SERVICE_PORT: "50051"
+    volumes:
+      - shared-data:/data
+    working_dir: /data
     deploy:
       replicas: 3
       restart_policy:
         condition: on-failure
-    volumes:
-      - shared-data:/data
 
 volumes:
+  lease-data:
   shared-data:
