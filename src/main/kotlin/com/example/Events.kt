@@ -1,8 +1,10 @@
 package com.example
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import java.io.File
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
 
 @Serializable
 sealed class Events {
@@ -23,14 +25,6 @@ data class State(
     val assistantMessages: List<String>,
 )
 
-val eventsFile = File("events.jsonl")
-
-fun appendEvent(event: Events) {
-    eventsFile.appendText(Json.encodeToString(event) + "\n")
-}
-
-fun clearEvents() = eventsFile.writeText("")
-
 fun List<Events>.reduce() = State(
     userCanSend = this.last() is Events.AssistantResponse,
     assistantRunning = this.any { it is Events.AssistantResponse },
@@ -39,7 +33,17 @@ fun List<Events>.reduce() = State(
     assistantMessages = this.filterIsInstance<Events.AssistantResponse>().map { it.response },
 )
 
-fun readEvents(): List<Events> =
-    if (eventsFile.exists())
-        eventsFile.readLines().filter { it.isNotBlank() }.map { Json.decodeFromString(it) }
-    else emptyList()
+suspend fun appendEvent(workflowId: String, event: Events) = suspendTransaction {
+    EventsTable.insert {
+        it[EventsTable.workflowId] = workflowId
+        it[EventsTable.payload] = event
+    }
+    Unit
+}
+
+suspend fun readEvents(workflowId: String): List<Events> = suspendTransaction {
+    EventsTable.selectAll()
+        .where { EventsTable.workflowId eq workflowId }
+        .orderBy(EventsTable.id)
+        .map { it[EventsTable.payload] }
+}

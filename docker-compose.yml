@@ -1,35 +1,31 @@
 services:
-  lease-service:
-    build:
-      context: .
-      dockerfile: lease-service/Dockerfile
-    ports:
-      - "50051:50051"
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: durable
+      POSTGRES_PASSWORD: durable
+      POSTGRES_DB: durable
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U durable -d durable"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
     volumes:
-      - lease-data:/data
-    working_dir: /data
-    deploy:
-      replicas: 1
-      restart_policy:
-        condition: on-failure
+      - pg-data:/var/lib/postgresql/data
 
   app:
-    build:
-      context: .
-      dockerfile: app/Dockerfile
+    build: .
     depends_on:
-      - lease-service
+      postgres:
+        condition: service_healthy
     environment:
-      LEASE_SERVICE_HOST: lease-service
-      LEASE_SERVICE_PORT: "50051"
-    volumes:
-      - shared-data:/data
-    working_dir: /data
+      DB_URL: jdbc:postgresql://postgres:5432/durable
+      DB_USER: durable
+      DB_PASSWORD: durable
     deploy:
       replicas: 3
       restart_policy:
         condition: on-failure
 
 volumes:
-  lease-data:
-  shared-data:
+  pg-data:

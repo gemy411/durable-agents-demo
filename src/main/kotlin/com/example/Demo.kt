@@ -1,0 +1,60 @@
+package com.example
+
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.*
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+private const val DELAY_MS = 3000L
+private const val RENEW_INTERVAL_SECONDS = 10L
+private const val WorkFlowId = "1"
+
+private val WorkerId by lazy {
+    val uuid = UUID.randomUUID().toString()
+    println("[worker=$uuid] booting")
+    uuid
+}
+
+private val RANDOM_EVENTS = listOf(
+    Events.UserInput("hello"),
+    Events.AssistantResponse("hi there"),
+    Events.ToolUsed("dummy_tool"),
+)
+
+suspend fun main() {
+    initDb()
+
+    val acquired = acquireLease(WorkFlowId, WorkerId)
+    if (acquired == null) {
+        println("[worker=$WorkerId] workflow $WorkFlowId is already taken — exiting")
+        return
+    }
+    var currentToken = acquired.fencingToken
+    println("[worker=$WorkerId] acquired workflow $WorkFlowId with token $currentToken")
+
+    val initial = readEvents(WorkFlowId)
+    if (initial.isEmpty()) println("[worker=$WorkerId] no state")
+    else println("[worker=$WorkerId] state: ${initial.reduce()}")
+
+    coroutineScope {
+        launch {
+            while (true) {
+                delay(DELAY_MS.milliseconds)
+                val event = RANDOM_EVENTS.random()
+                appendEvent(WorkFlowId, event)
+                println("[worker=$WorkerId] injected: $event — state: ${readEvents(WorkFlowId).reduce()}")
+            }
+        }
+        launch {
+            while (true) {
+                delay(RENEW_INTERVAL_SECONDS.seconds)
+                val renewed = renewLease(WorkFlowId, WorkerId, currentToken)
+                    ?: throw RuntimeException("[worker=$WorkerId] couldn't renew the lease")
+                currentToken = renewed.fencingToken
+                println("[worker=$WorkerId] renewed: token=$currentToken")
+            }
+        }
+    }
+}
