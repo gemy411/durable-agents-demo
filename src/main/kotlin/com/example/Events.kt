@@ -1,8 +1,11 @@
 package com.example
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.jetbrains.exposed.v1.core.IntegerColumnType
+import org.jetbrains.exposed.v1.core.VarCharColumnType
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.core.statements.StatementType
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
 
@@ -33,12 +36,33 @@ fun List<Events>.reduce() = State(
     assistantMessages = this.filterIsInstance<Events.AssistantResponse>().map { it.response },
 )
 
-suspend fun appendEvent(workflowId: String, event: Events) = suspendTransaction {
-    EventsTable.insert {
-        it[EventsTable.workflowId] = workflowId
-        it[EventsTable.payload] = event
-    }
-    Unit
+// Single-statement conditional INSERT — atomic against GC pauses or any read-then-write race.
+// The WHERE clause is evaluated with the same row-version snapshot as the INSERT.
+// Reject if the supplied token is older than the current lease token for this workflow.
+// The leases table is the source of truth for "highest token ever seen" — it bumps on every
+// acquire/renew, so checking against it catches zombies even if the new holder hasn't written yet.
+private val APPEND_SQL = """
+    INSERT INTO events (workflow_id, payload)
+    SELECT ?, ?::jsonb
+    WHERE ? >= COALESCE((SELECT fencing_token FROM leases WHERE workflow_id = ?), 0)
+    RETURNING id
+""".trimIndent()
+
+suspend fun appendEvent(workflowId: String, event: Events, fencingToken: Int): Boolean = suspendTransaction {
+    val payloadJson = Json.encodeToString(Events.serializer(), event)
+    val accepted = exec(
+        stmt = APPEND_SQL,
+        args = listOf(
+            VarCharColumnType() to workflowId,
+            VarCharColumnType() to payloadJson,
+            IntegerColumnType() to fencingToken,
+            VarCharColumnType() to workflowId,
+        ),
+        explicitStatementType = StatementType.SELECT,
+    ) { rs -> rs.next() } ?: false
+
+    if (!accepted) println("[append] REJECTED: workflow=$workflowId stale token=$fencingToken")
+    accepted
 }
 
 suspend fun readEvents(workflowId: String): List<Events> = suspendTransaction {

@@ -19,6 +19,12 @@ object Leases : Table("leases") {
     override val primaryKey = PrimaryKey(workflowId)
 }
 
+object BootCounter : Table("boot_counter") {
+    val id = long("id").autoIncrement()
+    val holderId = varchar("holder_id", 128)
+    override val primaryKey = PrimaryKey(id)
+}
+
 object EventsTable : Table("events") {
     val id = long("id").autoIncrement()
     val workflowId = varchar("workflow_id", 64)
@@ -42,6 +48,6 @@ suspend fun initDb() {
     Database.connect(dataSource)
 
     suspendTransaction {
-        SchemaUtils.create(Leases, EventsTable)
+        SchemaUtils.create(Leases, EventsTable, BootCounter)
     }
 }

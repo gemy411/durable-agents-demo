@@ -3,7 +3,6 @@ package com.example
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -12,9 +11,9 @@ private const val RENEW_INTERVAL_SECONDS = 10L
 private const val WorkFlowId = "1"
 
 private val WorkerId by lazy {
-    val uuid = UUID.randomUUID().toString()
-    println("[worker=$uuid] booting")
-    uuid
+    val name = System.getenv("HOSTNAME")
+    println("[worker=$name] booting")
+    name
 }
 
 private val RANDOM_EVENTS = listOf(
@@ -25,6 +24,14 @@ private val RANDOM_EVENTS = listOf(
 
 suspend fun main() {
     initDb()
+
+    val role = claimRole(WorkerId)
+    println("[worker=$WorkerId] claimed role=$role")
+    when (role) {
+        "A" -> { runWorkerA(WorkerId); return }
+        "B" -> { runWorkerB(WorkerId); return }
+        "C" -> { runWorkerC(WorkerId); return }
+    }
 
     val acquired = acquireLease(WorkFlowId, WorkerId)
     if (acquired == null) {
@@ -43,7 +50,7 @@ suspend fun main() {
             while (true) {
                 delay(DELAY_MS.milliseconds)
                 val event = RANDOM_EVENTS.random()
-                appendEvent(WorkFlowId, event)
+                appendEvent(WorkFlowId, event, currentToken)
                 println("[worker=$WorkerId] injected: $event — state: ${readEvents(WorkFlowId).reduce()}")
             }
         }
