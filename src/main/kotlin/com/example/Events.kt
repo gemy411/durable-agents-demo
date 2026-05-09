@@ -42,17 +42,19 @@ fun List<Events>.reduce() = State(
 // The leases table is the source of truth for "highest token ever seen" — it bumps on every
 // acquire/renew, so checking against it catches zombies even if the new holder hasn't written yet.
 private val APPEND_SQL = """
-    INSERT INTO events (workflow_id, payload)
-    SELECT ?, ?::jsonb
+    INSERT INTO events (workflow_id, seq, payload)
+    SELECT ?, COALESCE((SELECT MAX(seq) FROM events WHERE workflow_id = ?), 0) + 1, ?::jsonb
     WHERE ? >= COALESCE((SELECT fencing_token FROM leases WHERE workflow_id = ?), 0)
     RETURNING id
 """.trimIndent()
 
 suspend fun appendEvent(workflowId: String, event: Events, fencingToken: Int): Boolean = suspendTransaction {
+    println("Attempting to append event $event for workflow $workflowId with token $fencingToken")
     val payloadJson = Json.encodeToString(Events.serializer(), event)
     val accepted = exec(
         stmt = APPEND_SQL,
         args = listOf(
+            VarCharColumnType() to workflowId,
             VarCharColumnType() to workflowId,
             VarCharColumnType() to payloadJson,
             IntegerColumnType() to fencingToken,

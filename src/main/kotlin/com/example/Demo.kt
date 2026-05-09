@@ -2,6 +2,7 @@ package com.example
 
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -13,7 +14,7 @@ private const val WorkFlowId = "1"
 private val WorkerId by lazy {
     val name = System.getenv("HOSTNAME")
     println("[worker=$name] booting")
-    name
+    name ?: "Worker1"
 }
 
 private val RANDOM_EVENTS = listOf(
@@ -24,14 +25,28 @@ private val RANDOM_EVENTS = listOf(
 
 suspend fun main() {
     initDb()
+//
+//    val role = claimRole(WorkerId)
+//    println("[worker=$WorkerId] claimed role=$role")
+//    when (role) {
+//        "A" -> { runWorkerA(WorkerId); return }
+//        "B" -> { runWorkerB(WorkerId); return }
+//        "C" -> { runWorkerC(WorkerId); return }
+//    }
 
-    val role = claimRole(WorkerId)
-    println("[worker=$WorkerId] claimed role=$role")
-    when (role) {
-        "A" -> { runWorkerA(WorkerId); return }
-        "B" -> { runWorkerB(WorkerId); return }
-        "C" -> { runWorkerC(WorkerId); return }
+    coroutineScope {
+        val job1 = launch {
+            runWorkerA("Worker1")
+        }
+        val job2 = launch {
+            runWorkerB("Worker2")
+        }
+        val job3 = launch {
+            runWorkerC("Worker3")
+        }
+        listOf(job1, job2, job3).joinAll()
     }
+    if (true) return
 
     val acquired = acquireLease(WorkFlowId, WorkerId)
     if (acquired == null) {

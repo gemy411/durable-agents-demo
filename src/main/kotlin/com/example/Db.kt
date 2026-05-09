@@ -28,9 +28,14 @@ object BootCounter : Table("boot_counter") {
 object EventsTable : Table("events") {
     val id = long("id").autoIncrement()
     val workflowId = varchar("workflow_id", 64)
+    val seq = integer("seq")
     val payload = jsonb("payload", Json, Events.serializer())
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
     override val primaryKey = PrimaryKey(id)
+
+    init {
+        uniqueIndex(workflowId, seq)
+    }
 }
 
 suspend fun initDb() {

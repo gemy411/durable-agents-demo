@@ -15,6 +15,7 @@ private fun nowPlusSeconds(seconds: Int): Expression<Instant> = object : Express
 }
 
 suspend fun acquireLease(workflowId: String, holderId: String): Lease? = suspendTransaction {
+    println("Attempting to acquire lease for workflow $workflowId and workerId = $holderId")
     val row = Leases.upsertReturning(
         Leases.workflowId,
         returning = listOf(Leases.fencingToken),
@@ -41,6 +42,7 @@ suspend fun acquireLease(workflowId: String, holderId: String): Lease? = suspend
 }
 
 suspend fun renewLease(workflowId: String, holderId: String, expectedToken: Int): Lease? = suspendTransaction {
+    println("Attempting to renew lease for workflow $workflowId and workerId = $holderId")
     val row = Leases.upsertReturning(
         Leases.workflowId,
         returning = listOf(Leases.fencingToken),
