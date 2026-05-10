@@ -1,15 +1,16 @@
 package com.example
 
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.joinAll
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.until
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private const val DELAY_MS = 3000L
 private const val RENEW_INTERVAL_SECONDS = 10L
-private const val WorkFlowId = "1"
 
 private val WorkerId by lazy {
     val name = System.getenv("HOSTNAME")
@@ -22,6 +23,49 @@ private val RANDOM_EVENTS = listOf(
     Events.AssistantResponse("hi there"),
     Events.ToolUsed("dummy_tool"),
 )
+class LeaseManager(var lease: Lease) {
+    private val mutex = Mutex()
+    suspend fun leaseHeartbeat() {
+        while (true) {
+            renew()
+            delay(2.seconds)
+        }
+    }
+    private fun untilNow(): Long = Clock.System.now().until(lease.expiresAt, DateTimeUnit.SECOND)
+
+    suspend fun renew() {
+        mutex.withLock {
+            if (untilNow() <= 2)
+            lease = renewLease(lease.workflowId, lease.holderId, lease.fencingToken) ?: throw IllegalArgumentException("Lease renewing failed")
+        }
+    }
+}
+private suspend fun progressWorkerFlow(lease: Lease) {
+    val workflowId = lease.workflowId
+    val events = readEventRecords(workflowId)
+    if (events.any { it.payload == Events.WorkflowEnded }) return
+    coroutineScope {
+        val leaseMgr = LeaseManager(lease)
+        lateinit var leaseJob: Job
+        launch {
+            var latestSeq = events.lastOrNull()?.seq ?: 0
+            while(latestSeq < 12) {
+                delay(DELAY_MS.milliseconds)
+                val paylaod = RANDOM_EVENTS.random()
+                leaseMgr.renew()
+                val eventRecord = appendEvent(workflowId, paylaod, leaseMgr.lease.fencingToken) ?: return@launch
+                latestSeq = eventRecord.seq
+                println("[worker=$WorkerId] injected: $paylaod — state: ${readEvents(workflowId).reduce()}")
+            }
+            appendEvent(workflowId, Events.WorkflowEnded, leaseMgr.lease.fencingToken)
+            leaseJob.cancelAndJoin()
+        }
+        leaseJob = launch {
+            leaseMgr.leaseHeartbeat()
+        }
+
+    }
+}
 
 suspend fun main() {
     initDb()
@@ -34,49 +78,13 @@ suspend fun main() {
 //        "C" -> { runWorkerC(WorkerId); return }
 //    }
 
-    coroutineScope {
-        val job1 = launch {
-            runWorkerA("Worker1")
-        }
-        val job2 = launch {
-            runWorkerB("Worker2")
-        }
-        val job3 = launch {
-            runWorkerC("Worker3")
-        }
-        listOf(job1, job2, job3).joinAll()
-    }
-    if (true) return
 
+    val WorkFlowId = "2"
     val acquired = acquireLease(WorkFlowId, WorkerId)
     if (acquired == null) {
         println("[worker=$WorkerId] workflow $WorkFlowId is already taken — exiting")
         return
     }
-    var currentToken = acquired.fencingToken
-    println("[worker=$WorkerId] acquired workflow $WorkFlowId with token $currentToken")
 
-    val initial = readEvents(WorkFlowId)
-    if (initial.isEmpty()) println("[worker=$WorkerId] no state")
-    else println("[worker=$WorkerId] state: ${initial.reduce()}")
-
-    coroutineScope {
-        launch {
-            while (true) {
-                delay(DELAY_MS.milliseconds)
-                val event = RANDOM_EVENTS.random()
-                appendEvent(WorkFlowId, event, currentToken)
-                println("[worker=$WorkerId] injected: $event — state: ${readEvents(WorkFlowId).reduce()}")
-            }
-        }
-        launch {
-            while (true) {
-                delay(RENEW_INTERVAL_SECONDS.seconds)
-                val renewed = renewLease(WorkFlowId, WorkerId, currentToken)
-                    ?: throw RuntimeException("[worker=$WorkerId] couldn't renew the lease")
-                currentToken = renewed.fencingToken
-                println("[worker=$WorkerId] renewed: token=$currentToken")
-            }
-        }
-    }
+    progressWorkerFlow(acquired)
 }

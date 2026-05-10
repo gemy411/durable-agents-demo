@@ -8,6 +8,8 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.statements.StatementType
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
+import kotlin.time.Instant
+import kotlin.time.toKotlinInstant
 
 @Serializable
 sealed class Events {
@@ -17,6 +19,10 @@ sealed class Events {
     data class AssistantResponse(val response: String) : Events()
     @Serializable
     data class ToolUsed(val name: String) : Events()
+//    @Serializable
+//    data object WorkflowStarted : Events()
+    @Serializable
+    data object WorkflowEnded : Events()
 }
 
 @Serializable
@@ -26,6 +32,14 @@ data class State(
     val toolsUsed: Boolean,
     val userMessages: List<String>,
     val assistantMessages: List<String>,
+)
+
+data class EventRecord(
+    val id: Long,
+    val workflowId: String,
+    val seq: Int,
+    val payload: Events,
+    val createdAt: Instant,
 )
 
 fun List<Events>.reduce() = State(
@@ -45,13 +59,13 @@ private val APPEND_SQL = """
     INSERT INTO events (workflow_id, seq, payload)
     SELECT ?, COALESCE((SELECT MAX(seq) FROM events WHERE workflow_id = ?), 0) + 1, ?::jsonb
     WHERE ? >= COALESCE((SELECT fencing_token FROM leases WHERE workflow_id = ?), 0)
-    RETURNING id
+    RETURNING id, workflow_id, seq, created_at
 """.trimIndent()
 
-suspend fun appendEvent(workflowId: String, event: Events, fencingToken: Int): Boolean = suspendTransaction {
+suspend fun appendEvent(workflowId: String, event: Events, fencingToken: Int): EventRecord? = suspendTransaction {
     println("Attempting to append event $event for workflow $workflowId with token $fencingToken")
     val payloadJson = Json.encodeToString(Events.serializer(), event)
-    val accepted = exec(
+    val record = exec(
         stmt = APPEND_SQL,
         args = listOf(
             VarCharColumnType() to workflowId,
@@ -61,10 +75,20 @@ suspend fun appendEvent(workflowId: String, event: Events, fencingToken: Int): B
             VarCharColumnType() to workflowId,
         ),
         explicitStatementType = StatementType.SELECT,
-    ) { rs -> rs.next() } ?: false
+    ) { rs ->
+        if (rs.next()) {
+            EventRecord(
+                id = rs.getLong("id"),
+                workflowId = rs.getString("workflow_id"),
+                seq = rs.getInt("seq"),
+                payload = event,
+                createdAt = rs.getTimestamp("created_at").toInstant().toKotlinInstant(),
+            )
+        } else null
+    }
 
-    if (!accepted) println("[append] REJECTED: workflow=$workflowId stale token=$fencingToken")
-    accepted
+    if (record == null) println("[append] REJECTED: workflow=$workflowId stale token=$fencingToken")
+    record
 }
 
 suspend fun readEvents(workflowId: String): List<Events> = suspendTransaction {
@@ -72,4 +96,19 @@ suspend fun readEvents(workflowId: String): List<Events> = suspendTransaction {
         .where { EventsTable.workflowId eq workflowId }
         .orderBy(EventsTable.id)
         .map { it[EventsTable.payload] }
+}
+
+suspend fun readEventRecords(workflowId: String): List<EventRecord> = suspendTransaction {
+    EventsTable.selectAll()
+        .where { EventsTable.workflowId eq workflowId }
+        .orderBy(EventsTable.id)
+        .map {
+            EventRecord(
+                id = it[EventsTable.id],
+                workflowId = it[EventsTable.workflowId],
+                seq = it[EventsTable.seq],
+                payload = it[EventsTable.payload],
+                createdAt = it[EventsTable.createdAt],
+            )
+        }
 }

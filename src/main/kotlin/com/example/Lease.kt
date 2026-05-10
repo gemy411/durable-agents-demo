@@ -6,7 +6,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
 import org.jetbrains.exposed.v1.jdbc.upsertReturning
 import kotlin.time.Instant
 
-data class Lease(val workflowId: String, val holderId: String, val fencingToken: Int)
+data class Lease(val workflowId: String, val holderId: String, val fencingToken: Int, val expiresAt: Instant)
 
 private fun nowPlusSeconds(seconds: Int): Expression<Instant> = object : Expression<Instant>() {
     override fun toQueryBuilder(queryBuilder: QueryBuilder) {
@@ -18,7 +18,7 @@ suspend fun acquireLease(workflowId: String, holderId: String): Lease? = suspend
     println("Attempting to acquire lease for workflow $workflowId and workerId = $holderId")
     val row = Leases.upsertReturning(
         Leases.workflowId,
-        returning = listOf(Leases.fencingToken),
+        returning = listOf(Leases.fencingToken, Leases.expiresAt),
         onUpdate = {
             it[Leases.holderId] = holderId
             it[Leases.fencingToken] = Leases.fencingToken + 1
@@ -32,7 +32,7 @@ suspend fun acquireLease(workflowId: String, holderId: String): Lease? = suspend
         it[Leases.expiresAt] = nowPlusSeconds(30)
     }.singleOrNull()
 
-    val result = row?.let { Lease(workflowId, holderId, it[Leases.fencingToken]) }
+    val result = row?.let { Lease(workflowId, holderId, it[Leases.fencingToken], it[Leases.expiresAt]) }
     if (result == null) {
         println("[lease] DENIED: workflow=$workflowId holder=$holderId reason=another holder owns active lease")
     } else {
@@ -45,7 +45,7 @@ suspend fun renewLease(workflowId: String, holderId: String, expectedToken: Int)
     println("Attempting to renew lease for workflow $workflowId and workerId = $holderId")
     val row = Leases.upsertReturning(
         Leases.workflowId,
-        returning = listOf(Leases.fencingToken),
+        returning = listOf(Leases.fencingToken, Leases.expiresAt),
         onUpdate = {
             it[Leases.fencingToken] = Leases.fencingToken + 1
             it[Leases.expiresAt] = nowPlusSeconds(30)
@@ -62,7 +62,7 @@ suspend fun renewLease(workflowId: String, holderId: String, expectedToken: Int)
         it[Leases.expiresAt] = nowPlusSeconds(30)
     }.singleOrNull()
 
-    val result = row?.let { Lease(workflowId, holderId, it[Leases.fencingToken]) }
+    val result = row?.let { Lease(workflowId, holderId, it[Leases.fencingToken], it[Leases.expiresAt]) }
 
     if (result == null) {
         println("[lease] DENIED: workflow=$workflowId holder=$holderId reason=token mismatch or expired")

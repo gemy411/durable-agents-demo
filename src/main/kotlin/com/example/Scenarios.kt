@@ -117,7 +117,7 @@ suspend fun runWorkerA(workerId: String) {
 
     // S1.9 zombie A tries to append an event with its stale token → REJECTED at storage layer
     val zombieAppend = appendEvent(RACE_WF, Events.UserInput("zombie write"), originalToken)
-    assertThat("S1.9 zombie A append with stale token is REJECTED", !zombieAppend)
+    assertThat("S1.9 zombie A append with stale token is REJECTED", zombieAppend == null)
 
     // and a recovery check: state in the log is still readable and consistent
     val finalState = readEvents(RACE_WF).reduce()
