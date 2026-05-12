@@ -23,6 +23,12 @@ private val RANDOM_EVENTS = listOf(
     Events.AssistantResponse("hi there"),
     Events.ToolUsed("dummy_tool"),
 )
+
+private val toolsClient: ToolsClient by lazy {
+    val host = System.getenv("TOOLS_HOST") ?: "localhost:50051"
+    println("[worker=$WorkerId] tools client -> $host")
+    ToolsClient(host)
+}
 class LeaseManager(var lease: Lease) {
     private val mutex = Mutex()
     suspend fun leaseHeartbeat() {
@@ -51,7 +57,12 @@ private suspend fun progressWorkerFlow(lease: Lease) {
             var latestSeq = events.lastOrNull()?.seq ?: 0
             while(latestSeq < 12) {
                 delay(DELAY_MS.milliseconds)
-                val paylaod = RANDOM_EVENTS.random()
+                var paylaod = RANDOM_EVENTS.random()
+                if (paylaod is Events.ToolUsed) {
+                    val resp = toolsClient.executeTool("echo", """{"from":"$WorkerId"}""")
+                    println("[worker=$WorkerId] tool echo -> result=${resp.resultJson} err=${resp.error}")
+                    paylaod = Events.ToolUsed("echo")
+                }
                 leaseMgr.renew()
                 val eventRecord = appendEvent(workflowId, paylaod, leaseMgr.lease.fencingToken) ?: return@launch
                 latestSeq = eventRecord.seq
@@ -69,6 +80,8 @@ private suspend fun progressWorkerFlow(lease: Lease) {
 
 suspend fun main() {
     initDb()
+    val tools = toolsClient.listTools()
+    println("[worker=$WorkerId] tools: ${tools.map { it.name }}")
 //
 //    val role = claimRole(WorkerId)
 //    println("[worker=$WorkerId] claimed role=$role")

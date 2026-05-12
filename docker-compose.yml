@@ -15,15 +15,35 @@ services:
     volumes:
       - pg-data:/var/lib/postgresql/data
 
+  tools-service:
+    build:
+      context: .
+      dockerfile: tools-service/Dockerfile
+
+  rails-worker:
+    build:
+      context: .
+      dockerfile: rails-worker/Dockerfile
+    environment:
+      TOOLS_HOST: tools-service:50051
+    depends_on:
+      tools-service:
+        condition: service_started
+
   app:
-    build: .
+    build:
+      context: .
+      dockerfile: app/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy
+      tools-service:
+        condition: service_started
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/durable
       DB_USER: durable
       DB_PASSWORD: durable
+      TOOLS_HOST: tools-service:50051
     deploy:
       replicas: 3
       restart_policy:
