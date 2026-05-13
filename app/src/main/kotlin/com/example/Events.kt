@@ -1,5 +1,6 @@
 package com.example
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.v1.core.IntegerColumnType
@@ -14,14 +15,19 @@ import kotlin.time.toKotlinInstant
 @Serializable
 sealed class Events {
     @Serializable
+    @SerialName("UserInput")
     data class UserInput(val input: String) : Events()
     @Serializable
+    @SerialName("AssistantResponse")
     data class AssistantResponse(val response: String) : Events()
     @Serializable
-    data class ToolUsed(val name: String) : Events()
-//    @Serializable
-//    data object WorkflowStarted : Events()
+    @SerialName("ToolUsed")
+    data class ToolUsed(val name: String, val result: String) : Events()
     @Serializable
+    @SerialName("AttemptTool")
+    data class AttemptTool(val name: String, val reason: String): Events()
+    @Serializable
+    @SerialName("WorkflowEnded")
     data object WorkflowEnded : Events()
 }
 
@@ -96,6 +102,31 @@ suspend fun readEvents(workflowId: String): List<Events> = suspendTransaction {
         .where { EventsTable.workflowId eq workflowId }
         .orderBy(EventsTable.id)
         .map { it[EventsTable.payload] }
+}
+
+private val ACTIVE_WORKFLOW_IDS_SQL = """
+    SELECT e.workflow_id
+    FROM events e
+    WHERE e.seq = (SELECT MAX(seq) FROM events WHERE workflow_id = e.workflow_id)
+      AND e.payload->>'type' <> 'WorkflowEnded'
+      AND NOT EXISTS (
+          SELECT 1 FROM leases l
+          WHERE l.workflow_id = e.workflow_id
+            AND l.expires_at > now()
+      )
+    ORDER BY e.workflow_id
+""".trimIndent()
+
+suspend fun readActiveWorkflowIds(): List<String> = suspendTransaction {
+    exec(
+        stmt = ACTIVE_WORKFLOW_IDS_SQL,
+        args = emptyList(),
+        explicitStatementType = StatementType.SELECT,
+    ) { rs ->
+        buildList {
+            while (rs.next()) add(rs.getString("workflow_id"))
+        }
+    } ?: emptyList()
 }
 
 suspend fun readEventRecords(workflowId: String): List<EventRecord> = suspendTransaction {

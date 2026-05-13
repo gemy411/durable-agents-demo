@@ -39,4 +39,4 @@ sourceSets["main"].extensions.getByName<SourceDirectorySet>("proto").apply {
 }
 rpc { protoc() }
 
-application { mainClass.set("com.example.DemoKt") }
+application { mainClass.set("com.example.MainKt") }

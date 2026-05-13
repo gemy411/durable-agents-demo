@@ -25,6 +25,6 @@ object ToolRegistry {
             inputSchemaJson = """{"type":"object"}""",
             outputSchemaJson = """{"type":"object","properties":{"now":{"type":"string"}}}""",
             execute = { """{"now":"${Instant.now()}"}""" },
-        ),
+        )
     ).associateBy { it.name }
 }

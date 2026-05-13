@@ -3,6 +3,7 @@ package com.example
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.datetime.CurrentTimestamp
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
+import org.jetbrains.exposed.v1.jdbc.update
 import org.jetbrains.exposed.v1.jdbc.upsertReturning
 import kotlin.time.Instant
 
@@ -39,6 +40,28 @@ suspend fun acquireLease(workflowId: String, holderId: String): Lease? = suspend
         println("[lease] ACQUIRED: workflow=$workflowId holder=$holderId token=${result.fencingToken}")
     }
     result
+}
+
+// Release the lease by expiring it. We do NOT delete the row: the fencing_token must
+// be preserved so a zombie holder with an older token cannot win a future acquire.
+suspend fun releaseLease(workflowId: String, holderId: String, expectedToken: Int): Boolean = suspendTransaction {
+    val updated = Leases.update(
+        where = {
+            (Leases.workflowId eq workflowId) and
+                (Leases.holderId eq holderId) and
+                (Leases.fencingToken eq expectedToken)
+        },
+    ) {
+        it[Leases.expiresAt] = nowPlusSeconds(0)
+    }
+
+    if (updated == 0) {
+        println("[lease] RELEASE DENIED: workflow=$workflowId holder=$holderId reason=not owner or token mismatch")
+        false
+    } else {
+        println("[lease] RELEASED: workflow=$workflowId holder=$holderId token=$expectedToken")
+        true
+    }
 }
 
 suspend fun renewLease(workflowId: String, holderId: String, expectedToken: Int): Lease? = suspendTransaction {
