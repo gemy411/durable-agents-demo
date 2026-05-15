@@ -1,5 +1,6 @@
 services:
   postgres:
+    container_name: postgres
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: durable
@@ -19,6 +20,9 @@ services:
     build:
       context: .
       dockerfile: tools-service/Dockerfile
+    ports:
+      - "50051:50051"
+    profiles: [no-workers, all]
 
   rails-worker:
     build:
@@ -29,6 +33,7 @@ services:
     depends_on:
       tools-service:
         condition: service_started
+    profiles: [workers, all]
 
   app:
     build:
@@ -48,6 +53,7 @@ services:
       replicas: 3
       restart_policy:
         condition: on-failure
+    profiles: [workers, all]
 
 volumes:
   pg-data:

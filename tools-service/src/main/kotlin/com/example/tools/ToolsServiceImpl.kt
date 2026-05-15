@@ -11,7 +11,7 @@ class ToolsServiceImpl : ToolsService {
             tools = ToolRegistry.tools.values.map { t ->
                 ToolInfo {
                     name = t.name
-                    PropertyInfo.Name.description = t.description
+                    description = t.description
                     inputSchemaJson = t.inputSchemaJson
                     outputSchemaJson = t.outputSchemaJson
                 }

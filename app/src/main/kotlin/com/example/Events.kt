@@ -44,6 +44,7 @@ data class EventRecord(
     val id: Long,
     val workflowId: String,
     val seq: Int,
+    val holderId: String,
     val payload: Events,
     val createdAt: Instant,
 )
@@ -62,20 +63,21 @@ fun List<Events>.reduce() = State(
 // The leases table is the source of truth for "highest token ever seen" — it bumps on every
 // acquire/renew, so checking against it catches zombies even if the new holder hasn't written yet.
 private val APPEND_SQL = """
-    INSERT INTO events (workflow_id, seq, payload)
-    SELECT ?, COALESCE((SELECT MAX(seq) FROM events WHERE workflow_id = ?), 0) + 1, ?::jsonb
+    INSERT INTO events (workflow_id, seq, holder_id, payload)
+    SELECT ?, COALESCE((SELECT MAX(seq) FROM events WHERE workflow_id = ?), 0) + 1, ?, ?::jsonb
     WHERE ? >= COALESCE((SELECT fencing_token FROM leases WHERE workflow_id = ?), 0)
-    RETURNING id, workflow_id, seq, created_at
+    RETURNING id, workflow_id, seq, holder_id, created_at
 """.trimIndent()
 
-suspend fun appendEvent(workflowId: String, event: Events, fencingToken: Int): EventRecord? = suspendTransaction {
-    println("Attempting to append event $event for workflow $workflowId with token $fencingToken")
+suspend fun appendEvent(workflowId: String, event: Events, holderId: String, fencingToken: Int): EventRecord? = suspendTransaction {
+    println("Attempting to append event $event for workflow $workflowId by $holderId with token $fencingToken")
     val payloadJson = Json.encodeToString(Events.serializer(), event)
     val record = exec(
         stmt = APPEND_SQL,
         args = listOf(
             VarCharColumnType() to workflowId,
             VarCharColumnType() to workflowId,
+            VarCharColumnType() to holderId,
             VarCharColumnType() to payloadJson,
             IntegerColumnType() to fencingToken,
             VarCharColumnType() to workflowId,
@@ -87,6 +89,7 @@ suspend fun appendEvent(workflowId: String, event: Events, fencingToken: Int): E
                 id = rs.getLong("id"),
                 workflowId = rs.getString("workflow_id"),
                 seq = rs.getInt("seq"),
+                holderId = rs.getString("holder_id"),
                 payload = event,
                 createdAt = rs.getTimestamp("created_at").toInstant().toKotlinInstant(),
             )
@@ -138,6 +141,7 @@ suspend fun readEventRecords(workflowId: String): List<EventRecord> = suspendTra
                 id = it[EventsTable.id],
                 workflowId = it[EventsTable.workflowId],
                 seq = it[EventsTable.seq],
+                holderId = it[EventsTable.holderId],
                 payload = it[EventsTable.payload],
                 createdAt = it[EventsTable.createdAt],
             )

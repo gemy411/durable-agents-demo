@@ -99,8 +99,8 @@ suspend fun runWorkerA(workerId: String) {
     assertThat("S1.1 A acquires fresh lease", acquired != null && acquired.fencingToken == 1)
     val originalToken = acquired!!.fencingToken
 
-    appendEvent(RACE_WF, Events.UserInput("hello from A"), originalToken)
-    appendEvent(RACE_WF, Events.AssistantResponse("hi"), originalToken)
+    appendEvent(RACE_WF, Events.UserInput("hello from A"), workerId, originalToken)
+    appendEvent(RACE_WF, Events.AssistantResponse("hi"), workerId, originalToken)
     val state = readEvents(RACE_WF).reduce()
     assertThat(
         "S0.1 events fold into state",
@@ -116,7 +116,7 @@ suspend fun runWorkerA(workerId: String) {
     assertThat("S1.6 zombie A renew with stale token is DENIED", zombieRenew == null)
 
     // S1.9 zombie A tries to append an event with its stale token → REJECTED at storage layer
-    val zombieAppend = appendEvent(RACE_WF, Events.UserInput("zombie write"), originalToken)
+    val zombieAppend = appendEvent(RACE_WF, Events.UserInput("zombie write"), workerId, originalToken)
     assertThat("S1.9 zombie A append with stale token is REJECTED", zombieAppend == null)
 
     // and a recovery check: state in the log is still readable and consistent

@@ -11,7 +11,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-private const val MAX_CONCURRENT_WORKFLOWS = 2
+private const val MAX_CONCURRENT_WORKFLOWS = 5
 
 @OptIn(ExperimentalUuidApi::class)
 private val WorkerId by lazy {

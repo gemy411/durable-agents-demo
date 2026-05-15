@@ -56,9 +56,10 @@ case "$cmd" in
     workflow_id=${1:-wf-$(date +%s)-$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom | head -c 6)}
     message=${2:-hello world}
     run_psql -v workflow_id="$workflow_id" -v message="$message" <<'SQL'
-INSERT INTO events (workflow_id, seq, payload)
+INSERT INTO events (workflow_id, seq, holder_id, payload)
 SELECT :'workflow_id',
        COALESCE((SELECT MAX(seq) FROM events WHERE workflow_id = :'workflow_id'), 0) + 1,
+       'seed',
        jsonb_build_object('type', 'UserInput', 'input', :'message');
 SQL
     ;;
@@ -67,9 +68,10 @@ SQL
     prefix=${2:-seed-$(date +%s)-$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom | head -c 6)}
     message=${3:-hello}
     run_psql -v count="$count" -v prefix="$prefix" -v message="$message" <<'SQL'
-INSERT INTO events (workflow_id, seq, payload)
+INSERT INTO events (workflow_id, seq, holder_id, payload)
 SELECT :'prefix' || '-' || gs::text || '-' || substr(md5(random()::text), 1, 8),
        1,
+       'seed',
        jsonb_build_object('type', 'UserInput', 'input', :'message' || ' #' || gs)
 FROM generate_series(1, :'count'::int) AS gs;
 SQL
