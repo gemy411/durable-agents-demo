@@ -24,15 +24,24 @@ services:
       - "50051:50051"
     profiles: [no-workers, all]
 
-  rails-worker:
+  ruby-worker:
     build:
       context: .
-      dockerfile: rails-worker/Dockerfile
+      dockerfile: ruby-worker/Dockerfile
     environment:
+      DB_URL: jdbc:postgresql://postgres:5432/durable
+      DB_USER: durable
+      DB_PASSWORD: durable
       TOOLS_HOST: tools-service:50051
     depends_on:
+      postgres:
+        condition: service_started
       tools-service:
         condition: service_started
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
     profiles: [workers, all]
 
   app:

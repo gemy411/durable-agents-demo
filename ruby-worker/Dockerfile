@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Build context = repo root, so we can pull in ../proto alongside rails-worker/
+# Build context = repo root, so we can pull in ../proto alongside ruby-worker/
 
 # Stage 1: generate Ruby proto stubs.
 # grpc-tools ships precompiled plugin binaries for x86_64 only, so this
@@ -18,13 +18,18 @@ RUN mkdir -p /gen && \
 FROM ruby:3.3-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
+ENV BUNDLE_PATH=/usr/local/bundle
+
 WORKDIR /app
-COPY rails-worker/Gemfile ./
+COPY ruby-worker/Gemfile ./
 RUN bundle install
 
 COPY --from=protogen /gen ./lib/proto
-COPY rails-worker/test_connection.rb ./
+COPY ruby-worker/lib ./lib
+COPY ruby-worker/bin ./bin
+COPY ruby-worker/test_connection.rb ./
 
-ENTRYPOINT ["ruby", "test_connection.rb"]
+ENTRYPOINT ["bundle", "exec", "ruby", "bin/worker.rb"]
