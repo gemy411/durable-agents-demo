@@ -22,7 +22,6 @@ services:
       dockerfile: tools-service/Dockerfile
     ports:
       - "50051:50051"
-    profiles: [no-workers, all]
 
   ruby-worker:
     build:
@@ -42,12 +41,11 @@ services:
       replicas: 1
       restart_policy:
         condition: on-failure
-    profiles: [workers, all]
 
-  app:
+  kotlin-worker:
     build:
       context: .
-      dockerfile: app/Dockerfile
+      dockerfile: kotlin-worker/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy
@@ -59,10 +57,9 @@ services:
       DB_PASSWORD: durable
       TOOLS_HOST: tools-service:50051
     deploy:
-      replicas: 3
+      replicas: 1
       restart_policy:
         condition: on-failure
-    profiles: [workers, all]
 
 volumes:
   pg-data:
